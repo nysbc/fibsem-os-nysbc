@@ -325,6 +325,6 @@ class MillUndercutTask(AutoLamellaTask):
 
         estimated_pix = new_height / px_size * lamella_width / px_size
 
-        estimated_pix *= 0.8  # set lower to account for variability, will probably need to play with this number
+        estimated_pix *= 0.6  # set lower to account for variability, will probably need to play with this number
 
         return int(estimated_pix)
