@@ -652,6 +652,13 @@ class AutoLamellaSingleWindowUI(QMainWindow):
         reporting_menu.addAction(self.action_generate_report)
         reporting_menu.addAction(self.action_generate_overview_plot)
 
+        self.action_detection_viewer = QAction("Detections...", self)
+        self.action_detection_viewer.setToolTip(
+            "Browse the logged ML detections: image, mask and detected points"
+        )
+        self.action_detection_viewer.triggered.connect(self._on_open_detection_viewer)
+        tools_menu.addAction(self.action_detection_viewer)
+
         # user scripts (FIB-338). The menu itself is application-agnostic; this
         # supplies only the folder, the context, and how to notify.
         #
@@ -1104,6 +1111,21 @@ class AutoLamellaSingleWindowUI(QMainWindow):
         wizard opening a second client against the same instrument.
         """
         self.autolamella_ui.system_widget.run_guided_setup()
+
+    def _on_open_detection_viewer(self):
+        """Open the detection log viewer in its own window, or raise the open one."""
+        from fibsem.ui.widgets.detection_log_viewer import DetectionLogViewer
+
+        # Parented to None for its own taskbar entry, so this reference is what keeps
+        # it alive (as with the FM image viewer).
+        viewer = getattr(self, "_detection_viewer_window", None)
+        if viewer is None or not viewer.isVisible():
+            viewer = DetectionLogViewer()
+            viewer.resize(1280, 760)
+            self._detection_viewer_window = viewer
+        viewer.show()
+        viewer.raise_()
+        viewer.activateWindow()
 
     def _on_show_plugins(self):
         """Open the read-only listing of registered extensions."""
