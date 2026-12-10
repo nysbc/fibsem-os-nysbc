@@ -836,10 +836,12 @@ class AutoLamellaTask(ABC):
                 msg=self.lamella.status_info,
             )
 
-            if not det.features[0].detect_success: # if the detection has failed,
+            if not det.features[0].detect_success:  # if the detection has failed,
                 detected_successfully = False
-                if not self.validate: # do not continue if unsupervised
-                    logging.info(f"Feature {feature.name} not detected, aborting since running unsupervised")
+                if not self.validate:  # do not continue if unsupervised
+                    logging.info(
+                        f"Feature {feature.name} not detected, aborting since running unsupervised"
+                    )
                 continue
             else:
                 detected_successfully = True
@@ -854,13 +856,10 @@ class AutoLamellaTask(ABC):
                     dy=det.features[0].feature_m.y,
                 )
 
-
             self._refresh_view(
                 image_settings=image_settings,
                 field_of_view=self.config.imaging.field_of_view,
             )
-
-
 
         return detected_successfully
 
@@ -915,10 +914,10 @@ class AutoLamellaTask(ABC):
         ## make directory if it doesn't exist
         savedir = os.path.join(ML_PATH, desc, self.config.task_name)
 
-        save_dir_EB = os.path.join(savedir,"EB")
+        save_dir_EB = os.path.join(savedir, "EB")
         os.makedirs(save_dir_EB, exist_ok=True)
 
-        save_dir_IB = os.path.join(savedir,"IB")
+        save_dir_IB = os.path.join(savedir, "IB")
         os.makedirs(save_dir_IB, exist_ok=True)
 
         ## save image with timestamp
@@ -952,7 +951,6 @@ class AutoLamellaTask(ABC):
                 fib_image.save(os.path.join(save_dir_IB, f"{filename}_IB.tif"))
 
         logging.info(f"Saved image for ML training at {savedir}")
-
 
 
 def get_task_supervision(
