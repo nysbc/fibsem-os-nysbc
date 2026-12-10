@@ -34,6 +34,7 @@ from fibsem.applications.autolamella.workflows.interaction import (
     ask,
 )
 from fibsem.detection.detection import DetectedFeatures, LamellaCentre
+from fibsem.structures import Point
 
 PROMPT = "Confirm Feature Detection. Press Continue to proceed."
 
@@ -250,3 +251,65 @@ def test_update_detection_ui_returns_the_confirmed_features(ui, qapp, monkeypatc
     assert "error" not in outcome
     assert outcome["answer"] is produced
     assert ui.det_widget.confirmed == 1
+
+
+def _confirm_failed_detection(ui, qapp, monkeypatch, drag_to=None):
+    """update_detection_ui on a gate-failed LamellaCentre; optionally drag it."""
+    from fibsem.applications.autolamella.workflows import ui as workflow_ui
+
+    produced = _make_detection()
+    produced.features = [
+        LamellaCentre(px=Point(x=4, y=4), feature_m=Point(), detect_success=False)
+    ]
+    monkeypatch.setattr(
+        workflow_ui.detection,
+        "take_image_and_detect_features",
+        lambda **kwargs: produced,
+    )
+    outcome = {}
+
+    def target():
+        try:
+            outcome["answer"] = workflow_ui.update_detection_ui(
+                microscope=ui.microscope,
+                image_settings=None,
+                checkpoint="unused",
+                features=[LamellaCentre()],
+                parent_ui=ui,
+                validate=True,
+            )
+        except Exception as exc:  # noqa: BLE001 - the test inspects it
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=target, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        qapp.processEvents()
+        if ui.label_instructions.text() == PROMPT:
+            break
+        time.sleep(0.01)
+    else:
+        raise AssertionError("the detection prompt never appeared")
+
+    if drag_to is not None:
+        # what FibsemEmbeddedDetectionUI._on_detection_edited does: in place
+        ui.det_widget.det.features[0].px = drag_to
+    ui.pushButton_yes.click()
+    _finish(thread, qapp)
+
+    assert "error" not in outcome
+    return outcome["answer"].features[0]
+
+
+def test_a_dragged_detection_is_flagged_user_corrected(ui, qapp, monkeypatch):
+    feature = _confirm_failed_detection(ui, qapp, monkeypatch, drag_to=Point(x=6, y=3))
+
+    assert feature.user_corrected is True
+    assert feature.detect_success is False  # the gate result is left as it was
+
+
+def test_an_untouched_detection_is_not_user_corrected(ui, qapp, monkeypatch):
+    feature = _confirm_failed_detection(ui, qapp, monkeypatch)
+
+    assert feature.user_corrected is False

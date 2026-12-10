@@ -836,15 +836,20 @@ class AutoLamellaTask(ABC):
                 msg=self.lamella.status_info,
             )
 
-            if not det.features[0].detect_success:  # if the detection has failed,
+            detected = det.features[0]
+            # failed the pixel gate and the user did not fix it: don't move
+            if not detected.detect_success and not detected.user_corrected:
                 detected_successfully = False
-                if not self.validate:  # do not continue if unsupervised
-                    logging.info(
-                        f"Feature {feature.name} not detected, aborting since running unsupervised"
-                    )
+                logging.info(
+                    f"Feature {feature.name} not detected (attempt {i + 1} of {attempts})"
+                )
                 continue
-            else:
-                detected_successfully = True
+
+            if detected.user_corrected:
+                logging.info(
+                    f"Feature {feature.name} corrected by user, moving to corrected position"
+                )
+            detected_successfully = True
 
             if vertical_only:
                 self.microscope.vertical_move(

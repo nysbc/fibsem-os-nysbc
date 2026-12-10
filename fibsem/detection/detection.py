@@ -44,6 +44,8 @@ class Feature(ABC):
     color = "white"
     name: str = None
     detect_success: bool = True
+    # set after a supervised confirm: True if the user moved the detected point
+    user_corrected: bool = False
 
     @abstractmethod
     def detect(
@@ -56,6 +58,7 @@ class Feature(ABC):
             "name": self.name,
             "px": self.px.to_dict(),
             "feature_m": self.feature_m.to_dict(),
+            "user_corrected": self.user_corrected,
         }
 
 
