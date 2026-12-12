@@ -318,8 +318,8 @@ class VolumeBlockCentre(Feature):
     def detect(
         self, img: np.ndarray, mask: np.ndarray = None, point: Point = None
     ) -> "VolumeBlockCentre":
-        mask_cleaned = clean_volume_block_mask(mask == 6)
-        self.px = detect_centre_point(mask_cleaned)
+        # mask is one piece, already filled to its hull (postprocess_mask)
+        self.px = detect_centre_point(mask == 6)
         return self.px
 
 
@@ -333,8 +333,8 @@ class VolumeBlockTopEdge(Feature):
     def detect(
         self, img: np.ndarray, mask: np.ndarray = None, point: Point = None
     ) -> "VolumeBlockTopEdge":
-        mask_cleaned = clean_volume_block_mask(mask == 6)
-        self.px = detect_median_edge(mask_cleaned, edge="top")
+        # mask is one piece, already filled to its hull (postprocess_mask)
+        self.px = detect_median_edge(mask == 6, edge="top")
         return self.px
 
 
@@ -348,8 +348,8 @@ class VolumeBlockBottomEdge(Feature):
     def detect(
         self, img: np.ndarray, mask: np.ndarray = None, point: Point = None
     ) -> "VolumeBlockBottomEdge":
-        mask_cleaned = clean_volume_block_mask(mask == 6)
-        self.px = detect_median_edge(mask_cleaned, edge="bottom")
+        # mask is one piece, already filled to its hull (postprocess_mask)
+        self.px = detect_median_edge(mask == 6, edge="bottom")
         return self.px
 
 
@@ -484,6 +484,33 @@ __FEATURES__ = [
     VolumeBlockBottomRightCorner,
     AdaptiveLamellaCentre,
 ]
+
+_COPPER_ADAPTER_FEATURES = (
+    CopperAdapterCentre,
+    CopperAdapterTopEdge,
+    CopperAdapterBottomEdge,
+)
+# filled to their convex hull before detection; the corners use the raw piece
+_HULLED_FEATURES = (VolumeBlockCentre, VolumeBlockTopEdge, VolumeBlockBottomEdge)
+_VOLUME_BLOCK_FEATURES = _HULLED_FEATURES + (
+    VolumeBlockTopLeftCorner,
+    VolumeBlockTopRightCorner,
+    VolumeBlockBottomLeftCorner,
+    VolumeBlockBottomRightCorner,
+)
+# detected once per connected piece of their class (detect_multi_features), then the
+# piece closest to the target point is kept (filter_best_feature)
+MULTI_FEATURES = (
+    LamellaCentre,
+    LamellaLeftEdge,
+    LamellaRightEdge,
+    LamellaTopEdge,
+    LamellaBottomEdge,
+    CoreFeature,
+    AdaptiveLamellaCentre,
+    *_COPPER_ADAPTER_FEATURES,
+    *_VOLUME_BLOCK_FEATURES,
+)
 
 
 # Detection and Drawing Tools
@@ -939,28 +966,7 @@ def detect_features_v2(
     detection_features = []
 
     for feature in features:
-        if isinstance(
-            feature,
-            (
-                LamellaCentre,
-                LamellaLeftEdge,
-                LamellaRightEdge,
-                LamellaTopEdge,
-                LamellaBottomEdge,
-                CoreFeature,
-                AdaptiveLamellaCentre,
-                CopperAdapterCentre,
-                CopperAdapterTopEdge,
-                CopperAdapterBottomEdge,
-                VolumeBlockCentre,
-                VolumeBlockTopEdge,
-                VolumeBlockBottomEdge,
-                VolumeBlockTopLeftCorner,
-                VolumeBlockTopRightCorner,
-                VolumeBlockBottomLeftCorner,
-                VolumeBlockBottomRightCorner,
-            ),
-        ):
+        if isinstance(feature, MULTI_FEATURES):
             feature = detect_multi_features(img, mask, feature)
             if filter:
                 feature = filter_best_feature(
@@ -1265,46 +1271,48 @@ def mask_contours(image, min_area: int = 0):
     return labeled.astype(np.uint8)
 
 
-# TODO: need passthrough for the params
-def detect_multi_features(
-    image: np.ndarray, mask: np.ndarray, feature: Feature, class_idx: int = 1
-):
-
+def feature_class_index(feature: Feature) -> int:
+    """The segmentation class a multi feature is detected on."""
     if isinstance(feature, AdaptiveLamellaCentre):
-        class_idx = 2
-    elif isinstance(
-        feature, (CopperAdapterCentre, CopperAdapterTopEdge, CopperAdapterBottomEdge)
-    ):
-        class_idx = 5
-    elif isinstance(
-        feature,
-        (
-            VolumeBlockCentre,
-            VolumeBlockTopEdge,
-            VolumeBlockBottomEdge,
-            VolumeBlockTopLeftCorner,
-            VolumeBlockTopRightCorner,
-            VolumeBlockBottomLeftCorner,
-            VolumeBlockBottomRightCorner,
-        ),
-    ):
-        class_idx = 6
+        return 2
+    if isinstance(feature, _COPPER_ADAPTER_FEATURES):
+        return 5
+    if isinstance(feature, _VOLUME_BLOCK_FEATURES):
+        return 6
+    return 1
 
-    mask = mask == class_idx  # filter to class
-    mask = mask_contours(mask)
-    idxs = np.unique(mask)
 
-    features = []
-    for idx in idxs:
+def postprocess_mask(mask: np.ndarray, feature: Feature) -> List[np.ndarray]:
+    """The pieces of a model mask that a multi feature is detected on.
+
+    The mask is cut to the feature's class and split into connected pieces. Volume
+    block centre and top/bottom edge pieces are filled to their convex hull. Each
+    piece is a uint8 mask, the class index on the piece and 0 elsewhere.
+
+    detect_multi_features detects on exactly these, and the detection log viewer
+    draws them, so what it shows is what detection saw.
+    """
+    class_idx = feature_class_index(feature)
+    labelled = mask_contours(mask == class_idx)
+    pieces = []
+    for idx in np.unique(labelled):
         if idx == 0:
             continue
+        if isinstance(feature, _HULLED_FEATURES):
+            piece = clean_volume_block_mask(labelled == idx)
+        else:
+            piece = np.zeros_like(labelled)
+            piece[labelled == idx] = class_idx
+        pieces.append(piece)
+    return pieces
 
-        # create a new image
-        feature_mask = np.zeros_like(mask)
-        feature_mask[mask == idx] = class_idx
 
-        # detect features
-        feature.detect(image, feature_mask)
+# TODO: need passthrough for the params
+def detect_multi_features(image: np.ndarray, mask: np.ndarray, feature: Feature):
+    """Detect the feature on each piece of its class (postprocess_mask), one copy each."""
+    features = []
+    for piece in postprocess_mask(mask, feature):
+        feature.detect(image, piece)
         features.append(deepcopy(feature))
 
     if features == []:

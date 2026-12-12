@@ -110,6 +110,8 @@ def save_ml_feature_data(
             "beam_type": beam_type_name,  # beam type
             "pixelsize": det.pixelsize,  # pixelsize
             "checkpoint": det.checkpoint,  # checkpoint
+            # the pixel gate in force (callers can raise it at runtime); blank if none
+            "pix_threshold": getattr(f0, "pix_threshold", None),
         }
         logging.debug(msgd)
         fd.append(deepcopy(msgd))  # to write to disk
