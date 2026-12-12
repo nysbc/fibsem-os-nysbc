@@ -1256,7 +1256,7 @@ def move_based_on_detection(
     return
 
 
-def mask_contours(image, min_area: int = 0):
+def mask_contours(image, min_area: int = 1000):
     # Label connected components in the binary mask
     labeled = measure.label(image)
 
@@ -1293,7 +1293,7 @@ def postprocess_mask(mask: np.ndarray, feature: Feature) -> List[np.ndarray]:
     draws them, so what it shows is what detection saw.
     """
     class_idx = feature_class_index(feature)
-    labelled = mask_contours(mask == class_idx)
+    labelled = mask_contours(mask == class_idx,min_area=feature.pix_threshold)
     pieces = []
     for idx in np.unique(labelled):
         if idx == 0:
