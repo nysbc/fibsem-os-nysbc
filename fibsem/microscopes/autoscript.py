@@ -1419,15 +1419,11 @@ class ThermoMicroscope(FibsemMicroscope):
                     self.connection.imaging.stop_acquisition()
                     break
                 with self._threading_lock:
-                    self.set_channel(
-                        channel=beam_type
-                    )  # re-force active channel...?
+                    self.set_channel(channel=beam_type)  # re-force active channel...?
                     adorned_image = self.connection.imaging.get_image(
                         GetImageSettings(wait_for_frame=True)
                     )
-                    image = self._construct_image(
-                        adorned_image, beam_type=beam_type
-                    )
+                    image = self._construct_image(adorned_image, beam_type=beam_type)
 
                     logging.info(f"Acquired Image: {image.data.shape}")
                     # emit the acquired image
