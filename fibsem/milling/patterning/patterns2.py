@@ -26,6 +26,8 @@ from fibsem.milling.properties import (
     DEFAULT_CROSS_SECTION_METADATA,
     DEFAULT_DISTANCE_METADATA,
     DEFAULT_DURATION_METADATA,
+    DEFAULT_OVERLAP_X_METADATA,
+    DEFAULT_OVERLAP_Y_METADATA,
     DEFAULT_PASSES_METADATA,
     DEFAULT_SCAN_DIRECTION_METADATA,
 )
@@ -439,6 +441,8 @@ class RectanglePattern(BasePattern[FibsemRectangleSettings]):
         default=CrossSectionPattern.Rectangle,
         metadata=DEFAULT_CROSS_SECTION_METADATA,
     )
+    overlap_x: float = field(default=0.0, metadata=DEFAULT_OVERLAP_X_METADATA)
+    overlap_y: float = field(default=0.0, metadata=DEFAULT_OVERLAP_Y_METADATA)
     name: ClassVar[str] = "Rectangle"
 
     def summary(self) -> str:
@@ -467,6 +471,8 @@ class RectanglePattern(BasePattern[FibsemRectangleSettings]):
             time=self.time,
             scan_direction=self.scan_direction,
             cross_section=self.cross_section,
+            overlap_x=self.overlap_x / 100,
+            overlap_y=self.overlap_y / 100,
         )
 
         self.shapes = [shape]
@@ -657,6 +663,8 @@ class TrenchPattern(BasePattern[Union[FibsemRectangleSettings, FibsemCircleSetti
             "tooltip": "Fillet radius for the trench corners.",
         },
     )
+    overlap_x: float = field(default=0.0, metadata=DEFAULT_OVERLAP_X_METADATA)
+    overlap_y: float = field(default=0.0, metadata=DEFAULT_OVERLAP_Y_METADATA)
 
     name: ClassVar[str] = "Trench"
 
@@ -706,6 +714,8 @@ class TrenchPattern(BasePattern[Union[FibsemRectangleSettings, FibsemCircleSetti
             centre_y=centre_lower_y,
             scan_direction="BottomToTop",
             cross_section=cross_section,
+            overlap_x=self.overlap_x / 100,
+            overlap_y=self.overlap_y / 100,
             passes=self.passes,
             time=time,
         )
@@ -718,6 +728,8 @@ class TrenchPattern(BasePattern[Union[FibsemRectangleSettings, FibsemCircleSetti
             centre_y=centre_upper_y,
             scan_direction="TopToBottom",
             cross_section=cross_section,
+            overlap_x=self.overlap_x / 100,
+            overlap_y=self.overlap_y / 100,
             passes=self.passes,
             time=time,
         )
@@ -758,6 +770,8 @@ class TrenchPattern(BasePattern[Union[FibsemRectangleSettings, FibsemCircleSetti
                 centre_x=left_x_pos - fillet / 2,
                 centre_y=centre_lower_y - fillet / 2,
                 cross_section=cross_section,
+                overlap_x=self.overlap_x / 100,
+                overlap_y=self.overlap_y / 100,
                 scan_direction="BottomToTop",
                 passes=self.passes,
             )
@@ -768,6 +782,8 @@ class TrenchPattern(BasePattern[Union[FibsemRectangleSettings, FibsemCircleSetti
                 centre_x=right_x_pos + fillet / 2,
                 centre_y=centre_lower_y - fillet / 2,
                 cross_section=cross_section,
+                overlap_x=self.overlap_x / 100,
+                overlap_y=self.overlap_y / 100,
                 scan_direction="BottomToTop",
                 passes=self.passes,
             )
@@ -792,6 +808,8 @@ class TrenchPattern(BasePattern[Union[FibsemRectangleSettings, FibsemCircleSetti
                 centre_x=left_x_pos - fillet / 2,
                 centre_y=centre_upper_y + fillet / 2,
                 cross_section=cross_section,
+                overlap_x=self.overlap_x / 100,
+                overlap_y=self.overlap_y / 100,
                 scan_direction="TopToBottom",
                 passes=self.passes,
             )
@@ -802,6 +820,8 @@ class TrenchPattern(BasePattern[Union[FibsemRectangleSettings, FibsemCircleSetti
                 centre_x=right_x_pos + fillet / 2,
                 centre_y=centre_upper_y + fillet / 2,
                 cross_section=cross_section,
+                overlap_x=self.overlap_x / 100,
+                overlap_y=self.overlap_y / 100,
                 scan_direction="TopToBottom",
                 passes=self.passes,
             )
@@ -1373,6 +1393,8 @@ class UndercutPattern(BasePattern[FibsemRectangleSettings]):
     cross_section: CrossSectionPattern = field(
         default=CrossSectionPattern.Rectangle, metadata=DEFAULT_CROSS_SECTION_METADATA
     )
+    overlap_x: float = field(default=0.0, metadata=DEFAULT_OVERLAP_X_METADATA)
+    overlap_y: float = field(default=0.0, metadata=DEFAULT_OVERLAP_Y_METADATA)
 
     name: ClassVar[str] = "Undercut"
 
@@ -1402,6 +1424,8 @@ class UndercutPattern(BasePattern[FibsemRectangleSettings]):
             centre_y=point.y,
             scan_direction="TopToBottom",
             cross_section=cross_section,
+            overlap_x=self.overlap_x / 100,
+            overlap_y=self.overlap_y / 100,
         )
         # rhs jcut
         jcut_rhs_centre_x = point.x + (jcut_width / 2) - jcut_trench_thickness / 2
@@ -1418,6 +1442,8 @@ class UndercutPattern(BasePattern[FibsemRectangleSettings]):
             centre_y=jcut_rhs_centre_y,
             scan_direction="TopToBottom",
             cross_section=cross_section,
+            overlap_x=self.overlap_x / 100,
+            overlap_y=self.overlap_y / 100,
         )
 
         self.shapes = [top_pattern, rhs_pattern]

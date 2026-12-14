@@ -2570,6 +2570,12 @@ class ThermoMicroscope(FibsemMicroscope):
         # set exclusion
         pattern.is_exclusion_zone = pattern_settings.is_exclusion
 
+        # set pattern overlap; 0 keeps the application file's (set above)
+        if pattern_settings.overlap_x > 0:
+            pattern.overlap_x = pattern_settings.overlap_x
+        if pattern_settings.overlap_y > 0:
+            pattern.overlap_y = pattern_settings.overlap_y
+
         # set scan direction
         available_scan_directions = self.get_available_values("scan_direction")
 

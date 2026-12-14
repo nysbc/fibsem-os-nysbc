@@ -1535,6 +1535,9 @@ class FibsemRectangleSettings(FibsemPatternSettings):
     passes: int = 0
     time: float = 0.0
     is_exclusion: bool = False
+    # beam spot overlap as a fraction (0.9 = 90%); 0 keeps the application file's
+    overlap_x: float = 0.0
+    overlap_y: float = 0.0
 
     @property
     def volume(self) -> float:

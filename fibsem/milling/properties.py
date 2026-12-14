@@ -66,6 +66,27 @@ DEFAULT_PASSES_METADATA = field_meta(
     tooltip="Number of passes for the pattern. Set to 0 for automatic calculation.",
 )
 
+_OVERLAP_TOOLTIP = (
+    "Overlap of adjacent beam spots along {axis}, in percent (ThermoFisher only). "
+    "0 does NOT mean 0% overlap: it keeps the application file's own overlap."
+)
+DEFAULT_OVERLAP_X_METADATA = field_meta(
+    label="Overlap X",
+    type=float,
+    unit="%",  # stored as a percentage: a scale of 100 would read "m%"
+    minimum=0.0,
+    maximum=99.0,
+    step=1.0,
+    decimals=1,
+    advanced=True,
+    tooltip=_OVERLAP_TOOLTIP.format(axis="X"),
+)
+DEFAULT_OVERLAP_Y_METADATA = field_meta(
+    DEFAULT_OVERLAP_X_METADATA,
+    label="Overlap Y",
+    tooltip=_OVERLAP_TOOLTIP.format(axis="Y"),
+)
+
 DEFAULT_IMAGE_RESOLUTION_METADATA = field_meta(
     label="Image Resolution",
     type=List[int],
