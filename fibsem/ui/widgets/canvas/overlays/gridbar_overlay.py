@@ -13,12 +13,17 @@ drag them somewhere other than where they belong, which is tracked separately (F
 and is a better tool than the one being replaced.
 
 Spacing and width are in metres, and the lattice is centred on a point the caller
-supplies -- the grid centre, in practice, which is the stage origin.
+supplies -- the grid centre, in practice, which is the stage origin unless the user has
+moved it. It can be rotated, and while it is the canvas's active overlay (see
+``FibsemCanvasBase.enter_overlay_mode``) a left-drag moves it; :attr:`on_moved` is told
+where it ended up.
 """
+
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, List, Optional, Tuple
+import math
+from typing import TYPE_CHECKING, Callable, List, Optional, Tuple
 
 from fibsem.ui.widgets.canvas.overlays.base import CanvasOverlay
 
@@ -65,7 +70,13 @@ class GridBarOverlay(CanvasOverlay):
         self._centre: Optional[Tuple[float, float]] = None
         self._pitch: float = 0.0
         self._bar_width: float = 0.0
+        self._angle: float = 0.0  # degrees, anticlockwise on screen
         self._visible: bool = False
+        # Dragging: the mouse and the centre where the drag began, while one is running.
+        self._drag_start: Optional[Tuple[float, float, float, float]] = None
+        self._cids: list = []
+        # Told the lattice centre, in canvas coordinates, when a drag ends.
+        self.on_moved: Optional[Callable[[Tuple[float, float]], None]] = None
         self._colour = colour
         self._alpha = alpha
         self._zorder = zorder
@@ -80,9 +91,19 @@ class GridBarOverlay(CanvasOverlay):
     def attach(self, ax, canvas: "FibsemCanvasBase") -> None:
         self._ax = ax
         self._canvas = canvas
+        self._cids = [
+            canvas.mpl_connect("button_press_event", self._on_press),
+            canvas.mpl_connect("motion_notify_event", self._on_motion),
+            canvas.mpl_connect("button_release_event", self._on_release),
+        ]
 
     def detach(self) -> None:
         self._remove_artists()
+        if self._canvas is not None:
+            for cid in self._cids:
+                self._canvas.mpl_disconnect(cid)
+        self._cids = []
+        self._drag_start = None
         self._ax = None
         self._canvas = None
 
@@ -95,13 +116,25 @@ class GridBarOverlay(CanvasOverlay):
     # ── public API ────────────────────────────────────────────────────────
 
     def set_lattice(
-        self, centre: Tuple[float, float], pitch: float, bar_width: float
+        self,
+        centre: Tuple[float, float],
+        pitch: float,
+        bar_width: float,
+        angle: float = 0.0,
     ) -> None:
-        """Place the lattice, in canvas coordinates. A pitch of 0 draws nothing."""
+        """Place the lattice, in canvas coordinates. A pitch of 0 draws nothing.
+
+        ``angle`` is in degrees, anticlockwise as seen on screen.
+        """
         self._centre = centre
         self._pitch = float(pitch)
         self._bar_width = float(bar_width)
+        self._angle = float(angle)
         self._redraw()
+
+    @property
+    def centre(self) -> Optional[Tuple[float, float]]:
+        return self._centre
 
     def set_visible(self, visible: bool) -> None:
         """Show or hide the bars without discarding the lattice."""
@@ -158,10 +191,21 @@ class GridBarOverlay(CanvasOverlay):
 
         rect = self._rect
         cx, cy = self._centre
-        # Out to the far corner of what is shown, so the lattice reaches the edges
-        # whichever way the view is panned.
-        half_x = max(abs(rect.x0 - cx), abs(rect.x1 - cx))
-        half_y = max(abs(rect.y0 - cy), abs(rect.y1 - cy))
+        # Out to the farthest corner of what is shown, whatever the rotation, so the
+        # lattice reaches every edge whichever way the view is panned. Lines past the
+        # edge of the axes are clipped.
+        reach = max(
+            math.hypot(x - cx, y - cy)
+            for x in (rect.x0, rect.x1)
+            for y in (rect.y0, rect.y1)
+        )
+
+        # One bar direction and its perpendicular. Anticlockwise on screen means the
+        # opposite sign in data when the y axis points down, as it does for images.
+        theta = math.radians(self._angle)
+        sign = -1.0 if self._ax.yaxis_inverted() else 1.0
+        along = (math.cos(theta), sign * math.sin(theta))
+        across = (-sign * math.sin(theta), math.cos(theta))
 
         style = dict(
             color=self._colour,
@@ -175,18 +219,56 @@ class GridBarOverlay(CanvasOverlay):
         # in canvas units, so the conversion has to happen against the axes -- see
         # `_linewidth_points`.
         linewidth = self._linewidth_points()
-        for offset in self._offsets(half_y):
-            (line,) = self._ax.plot(
-                [rect.x0, rect.x1], [cy + offset, cy + offset],
-                linewidth=linewidth, **style,
-            )
-            self._artists.append(line)
-        for offset in self._offsets(half_x):
-            (line,) = self._ax.plot(
-                [cx + offset, cx + offset], [rect.y0, rect.y1],
-                linewidth=linewidth, **style,
-            )
-            self._artists.append(line)
+        # Each family: bars running along `direction`, stepped along `step`.
+        for direction, step in ((along, across), (across, along)):
+            for offset in self._offsets(reach):
+                mx = cx + offset * step[0]
+                my = cy + offset * step[1]
+                (line,) = self._ax.plot(
+                    [mx - reach * direction[0], mx + reach * direction[0]],
+                    [my - reach * direction[1], my + reach * direction[1]],
+                    linewidth=linewidth,
+                    **style,
+                )
+                self._artists.append(line)
+
+    # ── dragging ──────────────────────────────────────────────────────────
+
+    def _owns_input(self) -> bool:
+        """Only while the canvas has made this the active overlay (edit mode)."""
+        return (
+            self._canvas is not None
+            and self._visible
+            and self._canvas.active_overlay is self
+        )
+
+    def _on_press(self, event) -> None:
+        if not self._owns_input() or self._centre is None:
+            return
+        if event.inaxes is not self._ax or event.button != 1 or event.xdata is None:
+            return
+        if self._canvas._overlay_consuming_event:
+            return
+        # Anywhere on the canvas: the lattice covers it, so there is nothing to miss.
+        cx, cy = self._centre
+        self._drag_start = (event.xdata, event.ydata, cx, cy)
+        self._canvas._overlay_consuming_event = True
+
+    def _on_motion(self, event) -> None:
+        if self._drag_start is None or event.xdata is None or event.ydata is None:
+            return
+        x0, y0, cx, cy = self._drag_start
+        self._centre = (cx + event.xdata - x0, cy + event.ydata - y0)
+        self._redraw()
+
+    def _on_release(self, event) -> None:
+        if self._drag_start is None:
+            return
+        self._drag_start = None
+        if self._canvas is not None:
+            self._canvas._overlay_consuming_event = False
+        if self.on_moved is not None and self._centre is not None:
+            self.on_moved(self._centre)
 
     def _linewidth_points(self) -> float:
         """The bar width in points, so it tracks the zoom like the image does.

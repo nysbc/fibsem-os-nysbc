@@ -4,6 +4,8 @@ import logging
 from copy import deepcopy
 from typing import TYPE_CHECKING, List, Optional, Sequence
 
+import numpy as np
+
 from fibsem import milling
 from fibsem.applications.autolamella.structures import Experiment
 from fibsem.applications.autolamella.workflows.interaction import (
@@ -89,11 +91,20 @@ def update_detection_ui(
         # the GUI thread that owns the widget — no _get_detected_features
         # read-back across the seam, no detection_confirmed_signal round trip.
         # No timeout: a human answers, and silence means thinking.
+        # The widget edits det in place, so snapshot the model's points first.
+        initial_px = [deepcopy(f.px) for f in det.features]
         det = ask(
             parent_ui.ui_responder,
             ConfirmDetection(detection=det),
             abort=lambda: _abort_requested(parent_ui),
         )
+        for f, px0 in zip(det.features, initial_px):
+            if px0 is None or f.px is None:
+                continue
+            # same test as is_correct in det_utils.save_ml_feature_data
+            f.user_corrected = bool(np.any((px0 - f.px).to_list()))
+            if f.user_corrected:
+                logging.info(f"{f.name} detection corrected by user: {px0} -> {f.px}")
     else:
         det_utils.save_ml_feature_data(det)
 

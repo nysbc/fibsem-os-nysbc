@@ -4293,3 +4293,60 @@ def test_grid_boundaries_and_slots_come_on_with_a_calibrated_holder(qapp):
         assert fresh.overlay_controls.is_visible(stage_context.OVERLAY_SLOTS)
     finally:
         fresh.deleteLater()
+
+
+class TestGridBarAdjustment:
+    """Moving and rotating the grid bars: a stage position and an angle, per session."""
+
+    def _bars_on(self, widget, microscope):
+        widget.place_image(_tile(microscope, microscope.get_stage_position()))
+        widget.overlay_controls.set_visible("gridbars", True)
+        return widget._frame()
+
+    def test_the_centre_boxes_place_the_lattice_on_the_stage(self, widget, microscope):
+        frame = self._bars_on(widget, microscope)
+
+        widget._set_gridbar_centre_um(120.0, -40.0)
+
+        expected = frame.to_canvas(widget._landmark(frame, 120e-6, -40e-6))
+        assert widget.gridbar_overlay.centre == pytest.approx(expected)
+
+    def test_a_drag_is_recorded_as_the_stage_position_it_ended_on(
+        self, widget, microscope
+    ):
+        frame = self._bars_on(widget, microscope)
+        dropped = frame.to_canvas(widget._landmark(frame, 75e-6, 30e-6))
+
+        widget._on_gridbar_dragged(dropped)
+
+        assert widget.spin_gridbar_offset_x.value() == pytest.approx(75.0, abs=0.1)
+        assert widget.spin_gridbar_offset_y.value() == pytest.approx(30.0, abs=0.1)
+
+    def test_the_slider_and_the_box_agree_on_the_angle(self, widget, microscope):
+        self._bars_on(widget, microscope)
+
+        widget.slider_gridbar_angle.setValue(125)
+
+        assert widget.spin_gridbar_angle.value() == pytest.approx(12.5)
+        assert widget.gridbar_overlay._angle == pytest.approx(12.5)
+
+    def test_turning_the_bars_off_hands_the_canvas_back(self, widget, microscope):
+        self._bars_on(widget, microscope)
+        widget.button_gridbar_adjust.setChecked(True)
+        assert widget.canvas.active_overlay is widget.gridbar_overlay
+
+        widget.overlay_controls.set_visible("gridbars", False)
+
+        assert not widget.button_gridbar_adjust.isChecked()
+        assert widget.canvas.active_overlay is None
+
+    def test_reset_returns_to_the_grid_centre_unrotated(self, widget, microscope):
+        self._bars_on(widget, microscope)
+        widget._set_gridbar_centre_um(50.0, 50.0)
+        widget.spin_gridbar_angle.setValue(20.0)
+
+        widget._reset_gridbar_adjustment()
+
+        assert widget.spin_gridbar_offset_x.value() == 0.0
+        assert widget.spin_gridbar_offset_y.value() == 0.0
+        assert widget.gridbar_overlay._angle == 0.0

@@ -53,6 +53,7 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSlider,
     QSplitter,
     QVBoxLayout,
     QWidget,
@@ -845,6 +846,7 @@ class FibsemOverviewWidget(QWidget):
             # over a lattice that was not drawn -- inviting an adjustment that appeared
             # to do nothing.
             _spin.setEnabled(self.overlay_controls.is_visible(_OVERLAY_GRIDBARS))
+        self._build_gridbar_adjust_controls()
 
         # On the canvas toolbar beside contrast, not in the settings column: what is
         # drawn *over* the picture is a looking-at-it question, where the column is for
@@ -1030,6 +1032,14 @@ class FibsemOverviewWidget(QWidget):
         layout.addRow(self.overlay_controls)
         layout.addRow("Bar spacing", self.spin_gridbar_spacing)
         layout.addRow("Bar width", self.spin_gridbar_width)
+        layout.addRow("Rotation", self.spin_gridbar_angle)
+        layout.addRow(self.slider_gridbar_angle)  # full width, so it is usable
+        layout.addRow("Centre X", self.spin_gridbar_offset_x)
+        layout.addRow("Centre Y", self.spin_gridbar_offset_y)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.button_gridbar_adjust)
+        buttons.addWidget(self.button_gridbar_reset)
+        layout.addRow(buttons)
         return panel
 
     def _toggle_tile_grid_panel(self) -> None:
@@ -1218,11 +1228,117 @@ class FibsemOverviewWidget(QWidget):
             # The pitch controls only mean anything while the bars are drawn.
             self.spin_gridbar_spacing.setEnabled(checked)
             self.spin_gridbar_width.setEnabled(checked)
+            for widget in self._gridbar_adjust_widgets():
+                widget.setEnabled(checked)
+            if not checked:
+                self.button_gridbar_adjust.setChecked(False)  # leaves edit mode
             self.gridbar_overlay.set_visible(checked)
             if checked:
                 self._refresh_gridbars()
             return
         self._refresh_context_overlays()
+
+    # ── grid bar adjustment ──────────────────────────────────────────────
+
+    def _build_gridbar_adjust_controls(self) -> None:
+        """Rotation, centre and drag-to-move for the grid bars. Session only.
+
+        The centre is a stage position (x, y in microns; 0, 0 is the grid centre) rather
+        than a canvas point, so a moved lattice stays on the same place on the sample
+        through re-acquisition, panning and zooming.
+        """
+        self.slider_gridbar_angle = QSlider(Qt.Horizontal)
+        # tenths of a degree; a square lattice repeats every 90, so +-45 is every one
+        self.slider_gridbar_angle.setRange(-450, 450)
+        self.spin_gridbar_angle = ValueSpinBox(
+            suffix=" deg", minimum=-45.0, maximum=45.0, step=0.5, decimals=1
+        )
+        self.spin_gridbar_offset_x = ValueSpinBox(
+            suffix=" um", minimum=-5000.0, maximum=5000.0, step=5.0, decimals=1
+        )
+        self.spin_gridbar_offset_y = ValueSpinBox(
+            suffix=" um", minimum=-5000.0, maximum=5000.0, step=5.0, decimals=1
+        )
+        self.button_gridbar_adjust = QPushButton("Drag to move")
+        self.button_gridbar_adjust.setCheckable(True)
+        self.button_gridbar_adjust.setToolTip(
+            "While on, left-drag on the overview moves the grid bars; scroll still "
+            "zooms, and clicks do not move the stage"
+        )
+        self.button_gridbar_reset = QPushButton("Reset")
+        self.button_gridbar_reset.setToolTip("Back to the stage origin, unrotated")
+
+        self.slider_gridbar_angle.valueChanged.connect(
+            lambda v: self.spin_gridbar_angle.setValue(v / 10.0)
+        )
+        self.spin_gridbar_angle.valueChanged.connect(self._on_gridbar_angle_changed)
+        for spin in (self.spin_gridbar_offset_x, self.spin_gridbar_offset_y):
+            spin.valueChanged.connect(self._refresh_gridbars)
+        self.button_gridbar_adjust.toggled.connect(self._on_gridbar_adjust_toggled)
+        self.button_gridbar_reset.clicked.connect(self._reset_gridbar_adjustment)
+        self.gridbar_overlay.on_moved = self._on_gridbar_dragged
+
+        enabled = self.overlay_controls.is_visible(_OVERLAY_GRIDBARS)
+        for widget in self._gridbar_adjust_widgets():
+            widget.setEnabled(enabled)
+
+    def _gridbar_adjust_widgets(self) -> list:
+        return [
+            self.slider_gridbar_angle,
+            self.spin_gridbar_angle,
+            self.spin_gridbar_offset_x,
+            self.spin_gridbar_offset_y,
+            self.button_gridbar_adjust,
+            self.button_gridbar_reset,
+        ]
+
+    def _on_gridbar_angle_changed(self, value: float) -> None:
+        """Keep the slider on the spinbox's value, then redraw."""
+        self.slider_gridbar_angle.blockSignals(True)
+        self.slider_gridbar_angle.setValue(int(round(value * 10)))
+        self.slider_gridbar_angle.blockSignals(False)
+        self._refresh_gridbars()
+
+    def _on_gridbar_adjust_toggled(self, checked: bool) -> None:
+        """Hand the canvas's mouse to the grid bars, or give it back."""
+        if checked:
+            self.canvas.enter_overlay_mode(self.gridbar_overlay, "Grid bar drag")
+        else:
+            self.canvas.exit_overlay_mode(self.gridbar_overlay)
+
+    def _on_gridbar_dragged(self, centre: Tuple[float, float]) -> None:
+        """A drag ended: record where it left the lattice, as a stage position."""
+        frame = self._frame()
+        if frame is None:
+            return
+        try:
+            position = frame.to_stage(*centre)
+        except Exception as e:
+            logger.debug(f"Could not place the dragged grid bars: {e}")
+            return
+        self._set_gridbar_centre_um(
+            position.x * constants.SI_TO_MICRO, position.y * constants.SI_TO_MICRO
+        )
+
+    def _set_gridbar_centre_um(self, x: float, y: float) -> None:
+        """Set both centre boxes, redrawing once rather than once per box."""
+        for spin, value in (
+            (self.spin_gridbar_offset_x, x),
+            (self.spin_gridbar_offset_y, y),
+        ):
+            spin.blockSignals(True)
+            spin.setValue(value)
+            spin.blockSignals(False)
+        self._refresh_gridbars()
+
+    def _reset_gridbar_adjustment(self) -> None:
+        self.spin_gridbar_angle.blockSignals(True)
+        self.spin_gridbar_angle.setValue(0.0)
+        self.spin_gridbar_angle.blockSignals(False)
+        self.slider_gridbar_angle.blockSignals(True)
+        self.slider_gridbar_angle.setValue(0)
+        self.slider_gridbar_angle.blockSignals(False)
+        self._set_gridbar_centre_um(0.0, 0.0)
 
     def _refresh_gridbars(self) -> None:
         """Re-measure the lattice against the canvas scale.
@@ -1250,7 +1366,14 @@ class FibsemOverviewWidget(QWidget):
         if frame is None:
             return
         try:
-            centre = frame.to_canvas(self._landmark(frame, 0.0, 0.0, "Grid Centre"))
+            centre = frame.to_canvas(
+                self._landmark(
+                    frame,
+                    self.spin_gridbar_offset_x.value() * constants.MICRO_TO_SI,
+                    self.spin_gridbar_offset_y.value() * constants.MICRO_TO_SI,
+                    "Grid Centre",
+                )
+            )
             pitch = frame.length(
                 self.spin_gridbar_spacing.value() * constants.MICRO_TO_SI
             )
@@ -1260,7 +1383,9 @@ class FibsemOverviewWidget(QWidget):
         except Exception as e:
             logger.debug(f"Could not place the grid bars: {e}")
             return
-        self.gridbar_overlay.set_lattice(centre, pitch, width)
+        self.gridbar_overlay.set_lattice(
+            centre, pitch, width, angle=self.spin_gridbar_angle.value()
+        )
 
     # ── state ────────────────────────────────────────────────────────────
 
